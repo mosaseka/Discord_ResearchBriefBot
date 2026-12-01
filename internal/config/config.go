@@ -32,6 +32,7 @@ type Config struct {
 	NCBITool, NCBIEmail, CrossrefMailto, UserAgent string
 	GeminiEnabled                                  bool
 	GeminiAPIKey                                   string
+	GeminiDiscoveryEnabled                         bool
 }
 
 type Feed struct {
@@ -69,7 +70,8 @@ func Load(mode Mode) (Config, error) {
 		NCBITool: env("NCBI_TOOL", "discord-research-brief-bot"), NCBIEmail: strings.TrimSpace(os.Getenv("NCBI_EMAIL")),
 		CrossrefMailto: strings.TrimSpace(os.Getenv("CROSSREF_MAILTO")), UserAgent: env("HTTP_USER_AGENT", "DiscordResearchBriefBot/1.0 (+https://github.com/mosaseka/Discord_ResearchBriefBot)")}
 	cfg.GeminiEnabled = mode.Fixture == "" && strings.EqualFold(env("GEMINI_ENABLED", "false"), "true")
-	if cfg.GeminiEnabled {
+	cfg.GeminiDiscoveryEnabled = mode.Fixture == "" && strings.EqualFold(env("GEMINI_DISCOVERY_ENABLED", "false"), "true")
+	if cfg.GeminiEnabled || cfg.GeminiDiscoveryEnabled {
 		cfg.GeminiAPIKey = strings.TrimSpace(os.Getenv("GEMINI_API_KEY"))
 	}
 	if !mode.DryRun {

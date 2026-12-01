@@ -14,6 +14,7 @@ func TestFixtureSkipsHTTPWithGeminiEnabled(t *testing.T) {
 	previousLogger := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(previousLogger) })
 	t.Setenv("GEMINI_ENABLED", "true")
+	t.Setenv("GEMINI_DISCOVERY_ENABLED", "true")
 	t.Setenv("GEMINI_API_KEY", "fixture-placeholder")
 	t.Setenv("APP_TIMEZONE", "UTC")
 	t.Setenv("BRIEF_CRON", config.DefaultCron)

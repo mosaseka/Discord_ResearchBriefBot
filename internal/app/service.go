@@ -27,17 +27,21 @@ type Summarizer interface {
 }
 
 type Service struct {
-	Sources    []collector.Source
-	Crossref   *crossref.Client
-	Store      *storage.Store
-	Publisher  Publisher
-	Summarizer Summarizer
-	ChannelID  string
-	Location   *time.Location
-	Logger     *slog.Logger
-	Now        func() time.Time
+	Sources          []collector.Source
+	Crossref         *crossref.Client
+	Store            *storage.Store
+	Publisher        Publisher
+	Summarizer       Summarizer
+	DiscoveryEnabled bool
+	Planner          ResearchPlanner
+	Searches         []ResearchSearch
+	ChannelID        string
+	Location         *time.Location
+	Logger           *slog.Logger
+	Now              func() time.Time
 }
 type Result struct {
+	Discovered                           int
 	RunID                                string
 	ScopeDays, Fetched, Selected, Posted int
 	Items                                []ranking.Ranked
@@ -85,6 +89,20 @@ func (s *Service) Run(ctx context.Context, dryRun bool, requestedType ...string)
 		}
 	}()
 	raw, success, collectErr := s.collect(ctx, now.AddDate(0, 0, -7), now, runID, 7)
+	fixed7 := raw
+	var discovered []article.Item
+	if s.DiscoveryEnabled {
+		var discoveryErr error
+		discovered, discoveryErr = s.discover(ctx, now, runID)
+		result.Discovered = len(discovered)
+		collectErr = errors.Join(collectErr, discoveryErr)
+		since7 := now.AddDate(0, 0, -7)
+		for _, item := range discovered {
+			if !item.PublishedAt.Before(since7) {
+				raw = append(raw, item)
+			}
+		}
+	}
 	raw7, success7, collectErr7 := raw, success, collectErr
 	result.Fetched = len(raw)
 	ranked := ranking.Rank(article.Dedupe(raw), now)
@@ -95,7 +113,11 @@ func (s *Service) Run(ctx context.Context, dryRun bool, requestedType ...string)
 	result.ScopeDays = 7
 	if len(available) < MaxItems {
 		raw30, success30, collectErr30 := s.collect(ctx, now.AddDate(0, 0, -30), now, runID, 30)
+		raw30 = append(raw30, discovered...)
 		if success30 || len(raw30) > 0 {
+			if !success30 {
+				raw30 = append(raw30, fixed7...)
+			}
 			raw, success, collectErr = raw30, success30, errors.Join(collectErr7, collectErr30)
 			result.Fetched = len(raw)
 			ranked = ranking.Rank(article.Dedupe(raw), now)

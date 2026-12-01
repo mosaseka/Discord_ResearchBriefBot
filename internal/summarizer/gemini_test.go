@@ -78,7 +78,11 @@ func TestGeminiRejectsIncompleteOrInvalidOutput(t *testing.T) {
 		{name: "unexpected field", status: "completed", output: strings.Replace(validOutput, `"purpose"`, `"url"`, 1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := parseGenerated(interactionJSON(t, tc.status, tc.output), ""); err == nil || strings.Contains(err.Error(), "untrusted response marker") {
+			body, err := geminiOutput(interactionJSON(t, tc.status, tc.output))
+			if err == nil {
+				_, err = parseGeneratedFields(body, "")
+			}
+			if err == nil || strings.Contains(err.Error(), "untrusted response marker") {
 				t.Fatal("invalid response accepted or exposed")
 			}
 		})

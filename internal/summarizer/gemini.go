@@ -91,9 +91,6 @@ type researchSource struct {
 }
 
 func (g *Gemini) Summarize(ctx context.Context, item article.Item) (Generated, error) {
-	if g.apiKey == "" || g.http == nil {
-		return Generated{}, errors.New("Gemini is not configured")
-	}
 	source := researchSource{
 		Title:      textutil.Truncate(item.Title, 512),
 		Abstract:   textutil.Truncate(item.Abstract, 8000),
@@ -117,28 +114,39 @@ func (g *Gemini) Summarize(ctx context.Context, item article.Item) (Generated, e
 	if err != nil {
 		return Generated{}, fmt.Errorf("encode Gemini research source: %w", err)
 	}
+	body, err := g.generateJSON(ctx, systemInstruction, string(input), summarySchema)
+	if err != nil {
+		return Generated{}, err
+	}
+	return parseGeneratedFields(body, item.Abstract)
+}
+
+func (g *Gemini) generateJSON(ctx context.Context, instruction, input, schema string) ([]byte, error) {
+	if g.apiKey == "" || g.http == nil {
+		return nil, errors.New("Gemini is not configured")
+	}
 	request := geminiRequest{
 		Model:             geminiModel,
-		SystemInstruction: systemInstruction,
-		Input:             string(input),
+		SystemInstruction: instruction,
+		Input:             input,
 		Store:             false,
 		GenerationConfig:  generationConfig{ThinkingLevel: thinkingLevel, ThinkingSummaries: "none", MaxOutputTokens: 4096},
 	}
 	request.ResponseFormat.Type = "text"
 	request.ResponseFormat.MIMEType = "application/json"
-	request.ResponseFormat.Schema = json.RawMessage(summarySchema)
+	request.ResponseFormat.Schema = json.RawMessage(schema)
 	body, err := json.Marshal(request)
 	if err != nil {
-		return Generated{}, fmt.Errorf("encode Gemini request: %w", err)
+		return nil, fmt.Errorf("encode Gemini request: %w", err)
 	}
 	response, err := g.http.PostGemini(ctx, g.apiKey, body)
 	if err != nil {
-		return Generated{}, fmt.Errorf("request Gemini summary: %w", err)
+		return nil, fmt.Errorf("request Gemini content: %w", err)
 	}
-	return parseGenerated(response, item.Abstract)
+	return geminiOutput(response)
 }
 
-func parseGenerated(body []byte, abstract string) (Generated, error) {
+func geminiOutput(body []byte) ([]byte, error) {
 	var response struct {
 		Status string `json:"status"`
 		Steps  []struct {
@@ -150,7 +158,7 @@ func parseGenerated(body []byte, abstract string) (Generated, error) {
 		} `json:"steps"`
 	}
 	if !utf8.Valid(body) || json.Unmarshal(body, &response) != nil || response.Status != "completed" {
-		return Generated{}, errors.New("invalid or incomplete Gemini interaction")
+		return nil, errors.New("invalid or incomplete Gemini interaction")
 	}
 	var output strings.Builder
 	for _, step := range response.Steps {
@@ -160,16 +168,20 @@ func parseGenerated(body []byte, abstract string) (Generated, error) {
 		case "model_output":
 			for _, part := range step.Content {
 				if part.Type != "text" {
-					return Generated{}, errors.New("unexpected Gemini output content")
+					return nil, errors.New("unexpected Gemini output content")
 				}
 				output.WriteString(part.Text)
 			}
 		default:
-			return Generated{}, errors.New("unexpected Gemini interaction step")
+			return nil, errors.New("unexpected Gemini interaction step")
 		}
 	}
+	return []byte(output.String()), nil
+}
+
+func parseGeneratedFields(body []byte, abstract string) (Generated, error) {
 	var fields map[string]string
-	if json.Unmarshal([]byte(output.String()), &fields) != nil || len(fields) != 7 {
+	if json.Unmarshal(body, &fields) != nil || len(fields) != 7 {
 		return Generated{}, errors.New("invalid Gemini summary JSON")
 	}
 	for _, key := range []string{"purpose", "methods", "results", "study_design", "participants", "effect_size", "application"} {
