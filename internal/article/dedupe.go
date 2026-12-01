@@ -53,7 +53,10 @@ func canonicalLess(a, b Item) bool {
 	if !a.UpdatedAt.Equal(b.UpdatedAt) {
 		return a.UpdatedAt.After(b.UpdatedAt)
 	}
-	return a.Identity() < b.Identity()
+	if a.Identity() != b.Identity() {
+		return a.Identity() < b.Identity()
+	}
+	return !a.AdditionalSearch && b.AdditionalSearch
 }
 
 func sourcePriority(i Item) int {

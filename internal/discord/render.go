@@ -84,6 +84,13 @@ func Build(date string, scopeDays int, items []BriefItem) ([]Payload, error) {
 			description += "\n**DOI:** " + textutil.Truncate(item.Item.DOI, 256)
 		}
 		description += "\n**Source:** " + item.Item.DisplaySource()
+		route := item.Item.SourceName
+		if item.Item.AdditionalSearch {
+			route += "・追加検索"
+		}
+		if route != "" {
+			description += "\n**発見経路:** " + route
+		}
 		e := Embed{
 			Title:       discordText(fmt.Sprintf("%d. %s", idx+1, item.Item.Title), MaxEmbedTitle),
 			URL:         safeURL(item.Item.URL),

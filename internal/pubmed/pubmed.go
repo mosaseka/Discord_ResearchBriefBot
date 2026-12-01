@@ -26,16 +26,32 @@ type Client struct {
 func (c *Client) Name() string { return "PubMed" }
 
 func (c *Client) Collect(ctx context.Context, since, until time.Time) ([]article.Item, error) {
+	query := `("reinforcement learning" OR "offline reinforcement learning" OR "contextual bandit" OR "adaptive intervention" OR "just-in-time adaptive intervention" OR "artificial intelligence" OR "conversational agent" OR "digital phenotyping") AND ("mental health" OR psychiatry OR depression OR anxiety OR psychotherapy OR "digital mental health")`
+	return c.search(ctx, since, until, query, 100)
+}
+
+func (c *Client) SearchAdditional(ctx context.Context, since, until time.Time, phrases []string) ([]article.Item, error) {
+	quoted := make([]string, 0, len(phrases))
+	for _, phrase := range phrases {
+		quoted = append(quoted, fmt.Sprintf("%q[Title/Abstract]", phrase))
+	}
+	query := "(" + strings.Join(quoted, " OR ") + `) AND ("mental health" OR psychiatry OR depression OR anxiety OR psychotherapy OR "digital mental health")`
+	return c.search(ctx, since, until, query, 20)
+}
+
+func (c *Client) search(ctx context.Context, since, until time.Time, query string, limit int) ([]article.Item, error) {
 	base := strings.TrimRight(c.Endpoint, "/")
 	if base == "" {
 		base = baseEndpoint
 	}
-	query := `("reinforcement learning" OR "offline reinforcement learning" OR "contextual bandit" OR "adaptive intervention" OR "just-in-time adaptive intervention" OR "artificial intelligence" OR "conversational agent" OR "digital phenotyping") AND ("mental health" OR psychiatry OR depression OR anxiety OR psychotherapy OR "digital mental health")`
-	search, _ := url.Parse(base + "/esearch.fcgi")
+	search, err := url.Parse(base + "/esearch.fcgi")
+	if err != nil {
+		return nil, err
+	}
 	q := search.Query()
 	q.Set("db", "pubmed")
 	q.Set("retmode", "xml")
-	q.Set("retmax", "100")
+	q.Set("retmax", strconv.Itoa(limit))
 	q.Set("sort", "pub date")
 	q.Set("term", query)
 	q.Set("datetype", "pdat")
@@ -58,7 +74,7 @@ func (c *Client) Collect(ctx context.Context, since, until time.Time) ([]article
 	q = fetch.Query()
 	q.Set("db", "pubmed")
 	q.Set("retmode", "xml")
-	q.Set("id", strings.Join(ids, ","))
+	q.Set("id", strings.Join(ids[:min(limit, len(ids))], ","))
 	c.params(q)
 	fetch.RawQuery = q.Encode()
 	body, err = c.HTTP.Fetch(ctx, fetch.String(), "application/xml, text/xml;q=0.9", []string{"application/xml", "text/xml"}, 8<<20)

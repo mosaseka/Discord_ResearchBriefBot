@@ -43,5 +43,6 @@ jobs:
       - name: Collect and post
         env:
           GEMINI_ENABLED: ${{ vars.GEMINI_ENABLED }}
+          GEMINI_DISCOVERY_ENABLED: ${{ vars.GEMINI_DISCOVERY_ENABLED }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: go run ./cmd/researchbot --once

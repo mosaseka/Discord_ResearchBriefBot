@@ -48,6 +48,8 @@ func run(mode config.Mode, sourcesPath string, newHTTPClient func(httpclient.Con
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var sources []collector.Source
+	var searches []app.ResearchSearch
+	var planner app.ResearchPlanner
 	var crossrefClient *crossref.Client
 	var httpClient *httpclient.Client
 	var generator app.Summarizer
@@ -74,15 +76,24 @@ func run(mode config.Mode, sourcesPath string, newHTTPClient func(httpclient.Con
 			return 1
 		}
 		defer httpClient.CloseIdleConnections()
-		sources = []collector.Source{&arxiv.Client{HTTP: httpClient}, &pubmed.Client{HTTP: httpClient, Tool: cfg.NCBITool, Email: cfg.NCBIEmail}}
+		arxivClient := &arxiv.Client{HTTP: httpClient}
+		pubmedClient := &pubmed.Client{HTTP: httpClient, Tool: cfg.NCBITool, Email: cfg.NCBIEmail}
+		sources = []collector.Source{arxivClient, pubmedClient}
+		searches = []app.ResearchSearch{arxivClient, pubmedClient}
 		for _, configured := range feeds {
 			if configured.Enabled {
 				sources = append(sources, &feed.Client{HTTP: httpClient, Feeds: []config.Feed{configured}})
 			}
 		}
 		crossrefClient = &crossref.Client{HTTP: httpClient, Mailto: cfg.CrossrefMailto}
-		if cfg.GeminiEnabled && cfg.GeminiAPIKey != "" {
-			generator = summarizer.NewGemini(httpClient, cfg.GeminiAPIKey)
+		if cfg.GeminiAPIKey != "" {
+			gemini := summarizer.NewGemini(httpClient, cfg.GeminiAPIKey)
+			if cfg.GeminiEnabled {
+				generator = gemini
+			}
+			if cfg.GeminiDiscoveryEnabled {
+				planner = gemini
+			}
 		}
 	}
 	store, err := storage.Open(ctx, databasePath)
@@ -96,7 +107,8 @@ func run(mode config.Mode, sourcesPath string, newHTTPClient func(httpclient.Con
 		publisher = discord.New(cfg.DiscordBotToken)
 	}
 	service := &app.Service{Sources: sources, Crossref: crossrefClient, Store: store, Publisher: publisher,
-		Summarizer: generator, ChannelID: cfg.DiscordChannelID, Location: cfg.Location, Logger: logger, Now: now}
+		Summarizer: generator, DiscoveryEnabled: cfg.GeminiDiscoveryEnabled, Planner: planner, Searches: searches,
+		ChannelID: cfg.DiscordChannelID, Location: cfg.Location, Logger: logger, Now: now}
 	runType := "scheduled"
 	if cfg.Mode.Once {
 		runType = "once"
@@ -109,7 +121,7 @@ func run(mode config.Mode, sourcesPath string, newHTTPClient func(httpclient.Con
 			fmt.Print(result.Markdown)
 		}
 		if runErr == nil {
-			logger.Info("brief completed", "scope_days", result.ScopeDays, "fetched", result.Fetched, "selected", result.Selected, "posted", result.Posted, "partial", result.Partial)
+			logger.Info("brief completed", "scope_days", result.ScopeDays, "fetched", result.Fetched, "discovered", result.Discovered, "selected", result.Selected, "posted", result.Posted, "partial", result.Partial)
 		}
 		return runErr
 	}

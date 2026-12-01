@@ -21,6 +21,7 @@ const (
 )
 
 type Item struct {
+	AdditionalSearch bool
 	Title            string
 	Abstract         string
 	URL              string

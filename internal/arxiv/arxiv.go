@@ -29,6 +29,19 @@ func (c *Client) Name() string { return "arXiv" }
 var idPattern = regexp.MustCompile(`(?i)/abs/([^?#/]+)`)
 
 func (c *Client) Collect(ctx context.Context, since, until time.Time) ([]article.Item, error) {
+	termsA := `all:("reinforcement learning" OR "contextual bandit" OR "offline reinforcement learning" OR "safe reinforcement learning" OR agent OR "agentic AI" OR "agent memory" OR "multi-agent" OR "conversational agent" OR "patient simulator" OR "just-in-time adaptive intervention" OR JITAI OR "digital phenotyping" OR "adaptive intervention" OR "longitudinal personalization")`
+	return c.search(ctx, since, until, termsA, "100")
+}
+
+func (c *Client) SearchAdditional(ctx context.Context, since, until time.Time, phrases []string) ([]article.Item, error) {
+	quoted := make([]string, 0, len(phrases))
+	for _, phrase := range phrases {
+		quoted = append(quoted, fmt.Sprintf("all:%q", phrase))
+	}
+	return c.search(ctx, since, until, "("+strings.Join(quoted, " OR ")+")", "20")
+}
+
+func (c *Client) search(ctx context.Context, since, until time.Time, termsA, limit string) ([]article.Item, error) {
 	endpoint := c.Endpoint
 	if endpoint == "" {
 		endpoint = defaultEndpoint
@@ -37,13 +50,12 @@ func (c *Client) Collect(ctx context.Context, since, until time.Time) ([]article
 	if err != nil {
 		return nil, err
 	}
-	termsA := `all:("reinforcement learning" OR "contextual bandit" OR "offline reinforcement learning" OR "safe reinforcement learning" OR agent OR "agentic AI" OR "agent memory" OR "multi-agent" OR "conversational agent" OR "patient simulator" OR "just-in-time adaptive intervention" OR JITAI OR "digital phenotyping" OR "adaptive intervention" OR "longitudinal personalization")`
 	termsB := `all:("mental health" OR psychiatry OR psychiatric OR depression OR anxiety OR psychotherapy OR CBT OR psychological OR wellbeing OR suicide OR "self-harm")`
 	date := fmt.Sprintf("submittedDate:[%s TO %s]", since.UTC().Format("200601021504"), until.UTC().Format("200601021504"))
 	q := u.Query()
 	q.Set("search_query", termsA+" AND "+termsB+" AND "+date)
 	q.Set("start", "0")
-	q.Set("max_results", "100")
+	q.Set("max_results", limit)
 	q.Set("sortBy", "submittedDate")
 	q.Set("sortOrder", "descending")
 	u.RawQuery = q.Encode()

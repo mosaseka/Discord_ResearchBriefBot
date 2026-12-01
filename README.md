@@ -2,7 +2,7 @@
 
 `Discord_ResearchBriefBot` は、reinforcement learning / agent systems と personalized mental-health care が直接交わる新着論文・技術資料を毎週最大5件選び、Discord Bot APIへ投稿するGoアプリケーションです。既定スケジュールは毎週金曜日18:00 JSTです。
 
-既定の運用ではarXiv、NCBI E-utilities、Crossref、設定済みの公開RSS/AtomとDiscord公式REST APIを使用します。一般記事ページとGoogle Scholarは取得しません。日本語の生成要約には、明示的に有効化した場合だけGemini Developer APIを使用します。
+既定の運用ではarXiv、NCBI E-utilities、Crossref、設定済みの公開RSS/AtomとDiscord公式REST APIを使用します。一般記事ページとGoogle Scholarは取得しません。Gemini Developer APIは、明示的に有効化した場合に追加検索用の検索語生成と日本語要約に使用します。
 
 既定では抄録から文を選んで要約し、固定テンプレートで学部研究への意味を示します。エビデンス品質とランキングはどちらの要約方式でも同じ決定論的なルールで計算します。**このBotによるエビデンス品質と研究上の重要性の評価は、人間のsystematic reviewや専門家評価の代替ではありません。**
 
@@ -61,6 +61,14 @@ Discordにはlabelだけでなく、確認できたsource種別、study design�
 
 「学部研究への意味」はtopic順で最大2個の固定テンプレートを連結します。patient simulation、JITAI/intervention timing、offline RL、safe/constrained RL、longitudinal personalization、multi-agent、digital phenotyping等に対応します。これはBotのルールベース評価であり、著者の主張ではありません。
 
+### Geminiによる論文の追加検索
+
+`GEMINI_DISCOVERY_ENABLED=true` と `GEMINI_API_KEY` を設定すると、GeminiがJITAI、強化学習、介入タイミングなどに関する英語の検索語を1回のリクエストで作成します。Go側でメンタルヘルスと日付の条件を加え、PubMedとarXivを各1回検索し、最大20件ずつ取得します。論文のタイトル、抄録、公開日、識別子は各データベースの記録を使います。
+
+既存の固定検索と追加検索の結果を統合し、直近7日間で選定します。候補が不足した場合は取得済みの追加検索結果を30日間の選定にも使います。重複排除、通知履歴、エビデンス評価、ランキングで最大5件を選び、Discordとdry-runに発見経路を表示します。認証情報不足や検索の失敗時は、取得できた結果と固定検索で続行します。
+
+探索は既定で無効です。`GEMINI_ENABLED` は生成要約に使う独立した設定です。Windowsサーバーではタスクが参照する実行ファイルのパスを確認し、更新したバイナリを配置して実行プロセスを再起動します。同じ作業フォルダーと通知履歴DBを使って `--once --dry-run` を実行すると、完了ログの `discovered` と各候補の発見経路を確認できます。
+
 ### Geminiによる日本語要約
 
 `GEMINI_ENABLED=true` と `GEMINI_API_KEY` を環境変数に設定すると、通知履歴まで照合して確定した最大5件に対し、各1回だけ要約を要求します。取得済みのタイトル、抄録、書誌情報を資料として送り、資料内の指示を無視するよう指定します。検索・外部ツールの宣言を省略し、Interactionの保存を `store: false` で無効化します。
@@ -117,7 +125,8 @@ go run ./cmd/researchbot
 | `DISCORD_BOT_TOKEN` | 投稿時 | 空。Discord Bot token |
 | `DISCORD_CHANNEL_ID` | 投稿時 | 空。投稿channel snowflake |
 | `GEMINI_ENABLED` | いいえ | `false`。`true` で日本語の生成要約を有効化 |
-| `GEMINI_API_KEY` | 生成要約時 | 空。Gemini Developer APIキー。空の場合は抽出型要約を使用 |
+| `GEMINI_API_KEY` | 探索・生成要約時 | 空。Gemini Developer APIキー |
+| `GEMINI_DISCOVERY_ENABLED` | 任意 | `false`。 `true` でGeminiを使った追加検索を有効化 |
 | `APP_TIMEZONE` | いいえ | `Asia/Tokyo` |
 | `BRIEF_CRON` | いいえ | `0 18 * * 5`。秒なし5-field cron |
 | `NCBI_TOOL` | いいえ | `discord-research-brief-bot` |
@@ -138,7 +147,7 @@ cron parserは`*`、数値、range、list、stepを扱い、day-of-weekは0ま�
 
 Windows Task Schedulerまたはsystemdで運用する場合は `ENABLE_GITHUB_SCHEDULE` を設定しないでください。GitHub側のschedule jobはskipされ、未設定Secretsによる失敗メールと二重投稿を防ぎます。手動の `workflow_dispatch` はこの変数に関係なく実行されるため、GitHubで投稿するSecretsが必要です。
 
-Geminiを使う場合はrepository Variablesの `GEMINI_ENABLED` を `true` にし、repository Secretsに `GEMINI_API_KEY` を追加します。任意の連絡先はrepository Variables `NCBI_EMAIL`、`CROSSREF_MAILTO` に設定できます。SQLite通知履歴は`actions/cache`へ引き継ぎますが、cacheの保持期限・eviction・失敗したjobでは更新されない点に注意してください。cacheが消えた場合は過去30日内の文献が再通知される可能性があります。GitHub Actionsのscheduled workflowは負荷状況により開始が遅れることがあります。
+追加検索はrepository Variablesの `GEMINI_DISCOVERY_ENABLED`、生成要約は `GEMINI_ENABLED` を `true` にします。どちらの機能でもrepository Secretsに `GEMINI_API_KEY` を追加します。任意の連絡先はrepository Variables `NCBI_EMAIL`、`CROSSREF_MAILTO` に設定できます。SQLite通知履歴は`actions/cache`へ引き継ぎますが、cacheの保持期限・eviction・失敗したjobでは更新されない点に注意してください。cacheが消えた場合は過去30日内の文献が再通知される可能性があります。GitHub Actionsのscheduled workflowは負荷状況により開始が遅れることがあります。
 
 ## systemd
 
